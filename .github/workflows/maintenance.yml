@@ -18,14 +18,10 @@ jobs:
     timeout-minutes: 45
     steps:
     - name: Check out source
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      uses: actions/checkout@v7
       with:
         persist-credentials: false
-    - name: Set up development tools
-      uses: nicodes/tools/setup@017e6b78a07778b98706b663d5f75dff96649419
-      env:
-        GH_TOKEN: ${{ github.token }}
-      timeout-minutes: 5
+    - uses: ./.akros
     - name: Dependency maintenance
       run: mise run dependency-maintenance
       env:
@@ -46,14 +42,10 @@ jobs:
     timeout-minutes: 110
     steps:
     - name: Check out source
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      uses: actions/checkout@v7
       with:
         persist-credentials: false
-    - name: Set up development tools
-      uses: nicodes/tools/setup@017e6b78a07778b98706b663d5f75dff96649419
-      env:
-        GH_TOKEN: ${{ github.token }}
-      timeout-minutes: 5
+    - uses: ./.akros
     - name: Security scan
       run: mise run check
     permissions:

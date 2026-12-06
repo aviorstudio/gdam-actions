@@ -15,10 +15,9 @@ concurrency: release-${{ github.repository }}
 jobs:
   verify:
     name: Verify release
-    uses: ./.github/workflows/build-and-test.yml
+    uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
-      id-token: write
       attestations: read
   release:
     name: Release
@@ -30,15 +29,11 @@ jobs:
       attestations: read
     steps:
     - name: Check out source
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      uses: actions/checkout@v7
       with:
         fetch-depth: 0
         persist-credentials: false
-    - name: Set up development tools
-      uses: nicodes/tools/setup@017e6b78a07778b98706b663d5f75dff96649419
-      env:
-        GH_TOKEN: ${{ github.token }}
-      timeout-minutes: 5
+    - uses: ./.akros
     - name: Releases come from main
       run: |-
         set -euo pipefail

@@ -1,44 +1,69 @@
 [tools]
-"python" = "3.13.11"
-"actionlint" = "1.7.12"
+python = "3.13.11"
+actionlint = "1.7.12"
+"gh" = "2.83.0"
+"github:nicodes/akros" = "0.0.14"
+gitleaks = "8.30.1"
+shellcheck = "0.11.0"
 
 [env]
-TOOLS_ROOT = "{{ get_env(name='TOOLS_ROOT', default=config_root ~ '/.ci-tools') }}"
 PYTHONDONTWRITEBYTECODE = "1"
 
-[tasks."lint"]
-run = ["actionlint", "bash -n tests/test-contracts.sh", "python3 -c 'import ast;from pathlib import Path;[ast.parse(Path(p).read_text()) for p in (\"release/release.py\",\"publish/publish.py\")]'"]
+[settings.task]
+run_auto_install = false
 
-[tasks."unit"]
-run = "python3 \"$TOOLS_ROOT/helpers/verification.py\" test --name unit --artifact .artifacts/build -- mise run _unit"
+[tasks.help]
+description = "List implemented commands"
+run = """printf '%s\\n' 'mise run setup' 'mise run build' 'mise run test' 'mise run check' 'mise run lint' 'mise run unit' 'mise run integration' 'mise run clean'"""
 
-[tasks."integration"]
-run = "python3 \"$TOOLS_ROOT/helpers/verification.py\" test --name integration --artifact .artifacts/build -- mise run _integration"
+[tasks.setup]
+description = "Install the reviewed tool versions and verify the Akros binary"
+run = ["mise install --locked", "mise exec -- akros --fetch"]
 
-[tasks."dependency-maintenance"]
-run = ["python3 \"$TOOLS_ROOT/helpers/watch-tools.py\""]
+[tasks.build]
+description = "Validate and record the exact composite action sources"
+run = "python3 -B tests/action_sources.py record"
 
-[tasks."_unit"]
+[tasks.test]
+description = "Check configuration, source integrity, release guards, and installation"
+run = ["mise run test:lint", "mise run test:unit", "mise run test:integration", "mise run test:security"]
+
+[tasks."test:lint"]
+description = "Check workflow and action source configuration"
+run = ["akros check", "actionlint", "bash -n tests/test-contracts.sh", "python3 -B tests/action_sources.py check"]
+
+[tasks."test:unit"]
+description = "Exercise the immutable release and trusted publication guards"
 run = ["bash tests/test-contracts.sh", "python3 -m unittest discover -s tests -p test_publish.py -v", "python3 -m unittest discover -s tests -p test_release.py -v"]
-hide = true
 
-[tasks."_integration"]
+[tasks."test:integration"]
+description = "Verify real installer archive handling and exact identity"
 run = ["python3 -m unittest discover -s tests -p test_installer.py -v"]
-hide = true
 
-[tasks."_test-stages"]
-run = [{"task" = "unit"}, {"task" = "integration"}]
-hide = true
+[tasks."test:security"]
+description = "Scan the complete source and fixture tree for credentials"
+run = "gitleaks dir --redact --no-banner --max-target-megabytes=4 ."
 
-[tasks."test"]
-run = "python3 \"$TOOLS_ROOT/helpers/verification.py\" session --test unit --test integration -- mise run _test-stages"
+[tasks.check]
+description = "Run the full contributor validation gate"
+run = ["mise run build", "mise run test", "python3 -B tests/action_sources.py verify"]
 
-[tasks."_check-stages"]
-run = [{"task" = "lint"}, {"task" = "unit"}, {"task" = "integration"}]
-hide = true
+[tasks.lint]
+description = "Check workflow and action source configuration"
+run = "mise run test:lint"
 
-[tasks."check"]
-run = "python3 \"$TOOLS_ROOT/helpers/verification.py\" session --test unit --test integration -- mise run _check-stages"
+[tasks.unit]
+description = "Run the release and publication unit checks"
+run = "mise run test:unit"
 
-[tasks."clean"]
-run = "python3 \"$TOOLS_ROOT/helpers/clean.py\" --path .artifacts/build --path .artifacts/venv --path target"
+[tasks.integration]
+description = "Run installer integration checks"
+run = "mise run test:integration"
+
+[tasks.dependency-maintenance]
+description = "Report the current Akros dependency decisions"
+run = "akros merge"
+
+[tasks.clean]
+description = "Remove generated validation outputs"
+run = "akros clean .artifacts/build .artifacts/venv target"

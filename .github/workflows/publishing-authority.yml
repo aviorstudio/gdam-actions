@@ -1,0 +1,40 @@
+name: Publishing authority
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+jobs:
+  verify:
+    name: Reject a missing release with trusted publishing enabled
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.akros
+      - name: Verify the named release is absent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if response=$(gh api --include "repos/$GITHUB_REPOSITORY/releases/tags/Release-V1.2.3" 2>&1); then
+            exit 1
+          fi
+          grep -Eq '^HTTP/[^[:space:]]+ 404([[:space:]]|$)' <<< "$response"
+      - name: Exercise trusted publication without a release
+        id: no-release
+        continue-on-error: true
+        uses: ./publish
+        with:
+          tag: Release-V1.2.3
+      - run: test "$PUBLISH_OUTCOME" = failure
+        env:
+          PUBLISH_OUTCOME: ${{ steps.no-release.outcome }}
