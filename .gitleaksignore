@@ -1,0 +1,2 @@
+# The checked-in registry fixture uses a synthetic API credential.
+tests/registry_fixture.py:generic-api-key:47

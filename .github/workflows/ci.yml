@@ -1,0 +1,129 @@
+name: ci
+run-name: "${{ case(github.event.pull_request.draft == true, format('Draft PR #{0} \u00b7 ', github.event.pull_request.number), '') }}${{ github.event.pull_request.title || github.event.head_commit.message || github.ref_name }}"
+'on':
+  pull_request:
+    types:
+    - opened
+    - synchronize
+    - reopened
+    - ready_for_review
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Expected exact main revision
+        type: string
+  push:
+    branches:
+    - main
+  workflow_call: null
+  merge_group:
+    types:
+    - checks_requested
+permissions: {}
+jobs:
+  install:
+    if: github.event.pull_request.draft != true
+    name: "${{ case(github.event.pull_request.draft == true, 'Draft - ', '') }}Install (${{ matrix.os }})"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - os: Linux-x86_64
+          runner: ubuntu-24.04
+          archive-sha256: 9b4ee0fe4e54f588e67624f876e17dc4fb2681eab3d047ded268b27340688b5b
+        - os: Darwin-arm64
+          runner: macos-15
+          archive-sha256: cc2150fe9e8b4a22b942cac12fccb87ad2d8d7bba4a3b802f2147156009a46aa
+    steps:
+    - name: Check out source
+      uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - name: Confirm the requested source
+      env:
+        EXPECTED_SOURCE: ${{ inputs.source }}
+      run: test -z "$EXPECTED_SOURCE" || test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+    - uses: ./.akros
+    - name: Install gdam
+      id: exact
+      uses: ./install
+      with:
+        version: v0.2.3
+        archive-sha256: ${{ matrix.archive-sha256 }}
+    - name: gdam is on PATH and runs
+      shell: bash
+      run: |-
+        set -euo pipefail
+        command -v gdam
+        got="$(gdam --version | head -n 1)"
+        echo "reported: $got"
+        [ "$got" = "gdam v0.2.3" ] || { echo "expected gdam v0.2.3, got: $got" >&2; exit 1; }
+        [ "${{ steps.exact.outputs.version }}" = "gdam v0.2.3" ] \
+          || { echo "install output did not report gdam v0.2.3" >&2; exit 1; }
+        gdam --json version | python3 -c 'import json,sys;v=json.load(sys.stdin);assert v["ok"] is True and v["result"]["version"]=="v0.2.3" and v["result"]["commit"]=="8c52a5f1a72101947c500ff3e799e5d9876d24a2"'
+    permissions:
+      contents: read
+    env:
+      MISE_GITHUB_TOKEN: ${{ github.token }}
+  publish-guards:
+    if: github.event.pull_request.draft != true
+    name: "${{ case(github.event.pull_request.draft == true, 'Draft - ', '') }}Test"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+    - name: Check out source
+      uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+        fetch-depth: ${{ github.event.repository.private && 1 || 0 }}
+    - name: Confirm the requested source
+      env:
+        EXPECTED_SOURCE: ${{ inputs.source }}
+      run: test -z "$EXPECTED_SOURCE" || test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+    - uses: ./.akros
+    - name: Trusted-publishing and immutable-source contract tests
+      shell: bash
+      env:
+        AKROS_PUBLIC_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+      run: |-
+        set -euo pipefail
+        mise run check
+    - name: Fails without an OIDC token
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GDAM_PUBLISH_TAG: Release-V1.2.3
+      run: |-
+        set -euo pipefail
+        if env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            python3 publish/publish.py >"$RUNNER_TEMP/no-token.out" 2>"$RUNNER_TEMP/no-token.err"; then
+          echo 'publish should fail when the job lacks id-token: write' >&2; exit 1
+        fi
+        grep -F 'id-token: write' "$RUNNER_TEMP/no-token.err"
+    env:
+      MISE_GITHUB_TOKEN: ${{ github.token }}
+  build-test:
+    name: "${{ case(github.event.pull_request.draft == true, 'Draft - ', '') }}Build and test"
+    if: always() && github.event.pull_request.draft != true
+    needs:
+    - install
+    - publish-guards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+    - name: Require every native and documentation check
+      env:
+        RESULTS: ${{ toJSON(needs) }}
+      run: |
+        python3 -I -B - <<'PY'
+        import json,os,sys
+        results=json.loads(os.environ["RESULTS"])
+        expected=set(['install', 'publish-guards'])
+        if set(results)!=expected or any(v.get("result")!="success" for v in results.values()):
+            sys.exit("Every required native check must succeed")
+        PY

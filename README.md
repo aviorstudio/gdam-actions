@@ -1,4 +1,4 @@
-<!-- Generated from private documentation source. Do not edit directly. Source SHA256: 84d7d4f1c5255ce2b07f6ba6266a01165dd2015f3f8662c2733bc324466887bb -->
+<!-- Generated from private documentation source. Do not edit directly. Source SHA256: 2a4f577aedfec59ca4e7671db754bceeaf4b7b317b6403ec969585410b2cce58 -->
 
 # gdam Actions
 
@@ -6,20 +6,18 @@ GitHub Actions for installing gdam and publishing verified addon releases. Pin a
 
 Use `install` with an exact `version` and reviewed `archive-sha256`. Use `publish` to register an existing immutable GitHub Release, or `release` to create one from verified ZIP bytes. Publishing requires `contents: read` and `id-token: write`; the release action also requires `contents: write`.
 
-For development, install the tool versions in `mise.toml`, prepare the pinned Tools helper checkout described below, then run `mise run check`. CI retains real Linux and macOS installations and trusted-publishing refusal controls.
+For development, run `mise run setup` and `mise run check`. CI exercises real Linux and macOS installations and rejects publication requests that lack the required release or authority.
 
 ## Contributor verification
 
-Tool versions and native tasks live in `mise.toml`. Prepare the pinned helper source and run the complete gate:
+Mise locks the tool versions, and Akros checks the composite actions’ workflow configuration.
 
 ```sh
-git clone https://github.com/nicodes/tools.git .ci-tools
-git -C .ci-tools checkout --detach 71540eb673ebd47162de3b78bb6ffbf77605d2ab
-mise install
+mise run setup
 mise run check
 ```
 
-Native build and test commands retain source and output checks, with receipts in `.artifacts/verification`. Existing product release rules and artifacts remain owned by this repository. End users install the product’s published distribution.
+`mise run build` records the identified composite action sources in `.artifacts/build/action-sources.json`. The complete gate checks that those sources match after validation. Existing product release rules and artifacts remain owned by this repository. End users install the product’s published distribution.
 
 ## Contributor task interface
 
