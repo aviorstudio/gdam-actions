@@ -42,6 +42,8 @@ class TrustedPublish(unittest.TestCase):
                     'GITHUB_OUTPUT': str(self.output)}
         for key in ('GDAM_PUBLISH_ADDON', 'GDAM_PUBLISH_ASSET', 'GDAM_OIDC_AUDIENCE', 'GDAM_EDITOR_PLUGIN', 'GDAM_API_KEY'):
             self.env.pop(key, None)
+        self.env.pop('GDAM_EXPECTED_SHA256', None)
+        self.env.pop('GDAM_EXPECTED_COMMIT', None)
 
     def invoke(self, **overrides):
         env = {**self.env}
@@ -75,6 +77,7 @@ class TrustedPublish(unittest.TestCase):
     def test_clerk_key_can_retry_an_older_release_without_oidc(self):
         key = 'ak_' + 'A' * 48
         result = self.invoke(GDAM_API_KEY=key, GITHUB_SHA='b' * 40,
+                             GDAM_EXPECTED_SHA256=hashlib.sha256(ASSET).hexdigest(), GDAM_EXPECTED_COMMIT=COMMIT,
                              ACTIONS_ID_TOKEN_REQUEST_URL=None, ACTIONS_ID_TOKEN_REQUEST_TOKEN=None)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.registry.requests), 1)
@@ -82,6 +85,16 @@ class TrustedPublish(unittest.TestCase):
         self.assertEqual(self.registry.published()[0]['commit_sha'], COMMIT)
         self.assertNotIn('secret_key', self.registry.published()[0])
         self.assertNotIn(key, result.stdout + result.stderr)
+
+    def test_refuses_a_moved_or_replaced_release_before_registry_request(self):
+        key = 'ak_' + 'A' * 48
+        for field, value, option in [('GDAM_EXPECTED_SHA256', '1' * 64, 'expected-sha256'),
+                                     ('GDAM_EXPECTED_COMMIT', '1' * 40, 'expected-commit')]:
+            with self.subTest(field=field):
+                result = self.invoke(GDAM_API_KEY=key, **{field: value})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(option, result.stderr)
+                self.assertEqual(self.registry.requests, [])
 
     def test_legacy_or_malformed_key_fails_before_any_request(self):
         for key in ['gdam_sk_' + 'A' * 43, 'ak_bad\nheader', 'not-a-key']:

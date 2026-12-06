@@ -211,6 +211,12 @@ def main():
     api_key = os.environ.get('GDAM_API_KEY', '').strip()
     if api_key and not re.fullmatch(r'ak_[A-Za-z0-9_-]{20,512}', api_key):
         raise PublishError('api-key must be a Clerk publishing key')
+    expected_sha256 = os.environ.get('GDAM_EXPECTED_SHA256', '')
+    expected_commit = os.environ.get('GDAM_EXPECTED_COMMIT', '')
+    if expected_sha256 and not re.fullmatch(r'[0-9a-f]{64}', expected_sha256):
+        raise PublishError('expected-sha256 must be a lowercase SHA-256 digest')
+    if expected_commit and not COMMIT.fullmatch(expected_commit):
+        raise PublishError('expected-commit must be a full lowercase Git commit SHA')
     # Check the token plumbing before touching GitHub so a missing permission
     # reads as what it is rather than as a registry rejection later.
     if not api_key and (not os.environ.get('ACTIONS_ID_TOKEN_REQUEST_URL') or not os.environ.get('ACTIONS_ID_TOKEN_REQUEST_TOKEN')):
@@ -220,9 +226,13 @@ def main():
     conventional = f'@{owner}_{addon}.gdam.zip'
     release, asset, declared = release_facts(repository, tag, os.environ.get('GDAM_PUBLISH_ASSET', ''), conventional)
     sha256, body_bytes = asset_digest(repository, asset, declared)
+    if expected_sha256 and sha256 != expected_sha256:
+        raise PublishError('release asset differs from expected-sha256')
     dependencies, classes = declaration(body_bytes, owner, addon)
     del body_bytes
     commit = tag_commit(repository, tag)
+    if expected_commit and commit != expected_commit:
+        raise PublishError('release tag differs from expected-commit')
     run_sha = os.environ.get('GITHUB_SHA', '')
     if not api_key and run_sha and run_sha != commit:
         raise PublishError(f'tag {tag} points at {commit} but this workflow runs on {run_sha}; '
